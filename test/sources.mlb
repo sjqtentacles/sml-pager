@@ -1,0 +1,14 @@
+(* Test executable basis: the pager library (which pulls in the vendored
+   sml-lru) plus the harness, helpers, and per-feature suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/pager.mlb
+
+harness.sml
+support.sml
+test_capacity.sml
+test_eviction.sml
+test_dirty.sml
+test_stats.sml
+entry.sml
+main.sml

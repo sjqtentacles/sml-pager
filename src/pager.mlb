@@ -1,0 +1,9 @@
+(* MLB for the sml-pager library: the vendored sml-lru sources plus the
+ * buffer-pool / page-cache sources. Consumers reference this file.
+ *
+ * The dependency .mlb file is brought in WITHOUT a `local` wrapper so that
+ * consumers (the test suite, examples) can name `Lru` alongside `Pager`. *)
+$(SML_LIB)/basis/basis.mlb
+../lib/github.com/sjqtentacles/sml-lru/sources.mlb
+pager.sig
+pager.sml

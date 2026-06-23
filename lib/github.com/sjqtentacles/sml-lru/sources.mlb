@@ -1,0 +1,7 @@
+(* Source files for the sml-lru library, in dependency order.
+   Basis-library only -- no vendored dependencies. *)
+
+$(SML_LIB)/basis/basis.mlb
+
+lru.sig
+lru.sml
