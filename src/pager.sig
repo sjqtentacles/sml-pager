@@ -98,7 +98,8 @@ sig
   (* The pool's frame capacity, as supplied to `make`. *)
   val capacity : 'a t -> int
 
-  (* Cumulative number of evictions performed over the pool's life. *)
+  (* Cumulative number of evictions performed over the pool's life. This and
+     the two counts below stop at the largest `int` instead of overflowing. *)
   val evictions : 'a t -> int
 
   (* Cumulative number of `fetch` hits over the pool's life. *)

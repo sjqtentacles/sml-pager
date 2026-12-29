@@ -17,7 +17,10 @@
    read from the cache snapshot, and if it was dirty it is appended to
    `flushed`. Everything is a pure transformation of an immutable record. *)
 
-structure Pager :> PAGER =
+(* `maxCount` is the largest value the statistics may reach, where they stop, or
+   NONE for no limit. It is a parameter only so that the tests can use a small
+   one. *)
+functor PagerFn (val maxCount : int option) :> PAGER =
 struct
   structure L = Lru
 
@@ -29,6 +32,11 @@ struct
      evictions : int,
      hits      : int,
      misses    : int}
+
+  fun bump n =
+    case maxCount of
+        SOME m => if n >= m then n else n + 1
+      | NONE => n + 1
 
   fun mk (cache, dirty, flushed, capacity, evictions, hits, misses) : 'a t =
     {cache = cache, dirty = dirty, flushed = flushed, capacity = capacity,
@@ -79,8 +87,8 @@ struct
         List.foldl
           (fn ((k, v), (d, fl, n)) =>
              if member k d
-             then (without k d, fl @ [(k, v)], n + 1)
-             else (d, fl, n + 1))
+             then (without k d, fl @ [(k, v)], bump n)
+             else (d, fl, bump n))
           (dirty, List.filter (fn (k, _) => k <> pid) flushed, evictions)
           evicted
     in
@@ -99,12 +107,12 @@ struct
       case found of
           SOME v =>
             (v, mk (cache', dirty, flushed, capacity, evictions,
-                    hits + 1, misses))
+                    bump hits, misses))
         | NONE =>
             let
               (* count the miss first, then insert (which may evict) *)
               val p' = mk (cache', dirty, flushed, capacity, evictions,
-                           hits, misses + 1)
+                           hits, bump misses)
             in
               case lookup flushed pid of
                   (* evicted while dirty and not written back yet: the logged
@@ -160,3 +168,5 @@ struct
       (flush p, mk (cache, [], [], capacity, evictions, hits, misses))
     end
 end
+
+structure Pager = PagerFn (val maxCount = Int.maxInt)

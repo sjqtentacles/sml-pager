@@ -13,7 +13,7 @@ underlying eviction policy. No FFI, no external dependencies at runtime, and
 
 ## Status
 
-- 74 assertions, green on MLton and Poly/ML.
+- 79 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-lru` only; deterministic across compilers.
 - Vendors `sml-lru` (Layout B) under
   `lib/github.com/sjqtentacles/sml-lru/`, so the repo builds standalone.
@@ -132,7 +132,7 @@ val misses    : 'a t -> int
   been written.
 - **Statistics.** `hits`, `misses`, and `evictions` are cumulative over the
   pool value's life (pools are immutable, so each operation returns a fresh
-  pool carrying updated counts).
+  pool carrying updated counts). They stop at the largest `int`.
 - **Layering.** Residency and recency — and therefore eviction order — come
   entirely from the vendored `sml-lru` LRU cache (keyed on pageid). The pager
   adds the buffer-manager bookkeeping (dirty set, write-back log, counters) on
@@ -149,7 +149,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (74 assertions):
+Both compilers run the same strict-TDD suite (79 assertions):
 
 - **capacity respected** — a full pool stays bounded; overwriting a resident
   page is not a new frame and causes no eviction;
