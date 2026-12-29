@@ -18,7 +18,8 @@
      - Capacity is measured in frames; the pool never holds more than
        `capacity` resident pages. Inserting a new page when full evicts the
        least-recently-used resident page (delegated to `sml-lru`).
-     - A page is clean when first inserted (`put`) or loaded on a `fetch` miss.
+     - A page is clean when first inserted (`put`) or loaded on a `fetch` miss,
+       unless an evicted version of it still awaits write-back.
        `markDirty` flags a resident page as needing write-back.
      - When a *dirty* page is evicted, its (pageid, contents) is remembered so
        it is not silently lost; `flush` surfaces it. Evicting a *clean* page
@@ -62,9 +63,10 @@ sig
   (* `put pool pid contents` inserts or overwrites page `pid`. A new page may
      evict the least-recently-used resident page (its dirty contents remembered
      for write-back); overwriting a resident page replaces its contents,
-     refreshes its recency, and leaves it clean. Either way the new contents
-     supersede an older version of `pid` still awaiting write-back, so call
-     `markDirty` if they have to be written. Returns the updated pool. *)
+     refreshes its recency, and leaves it clean. If `pid` was evicted while
+     dirty and still awaits write-back, the new contents replace the remembered
+     ones and the page is dirty, so that the pending write is not lost.
+     Returns the updated pool. *)
   val put : 'a t -> int -> 'a -> 'a t
 
   (* `markDirty pool pid` flags resident page `pid` as needing write-back. If

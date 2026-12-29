@@ -60,8 +60,9 @@ struct
 
   (* Insert page `pid` with `contents`, reconciling the LRU eviction (if any)
      with the dirty set, the write-back log, and the eviction counter. The
-     inserted/overwritten page is left clean, and replaces an older version of
-     itself in the log. *)
+     inserted/overwritten page is left clean, unless an older version of it is
+     in the log: it replaces that version and takes over its pending write, so
+     it is left dirty. *)
   fun insert (p : 'a t) pid contents =
     let
       val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
@@ -83,20 +84,12 @@ struct
           (dirty, List.filter (fn (k, _) => k <> pid) flushed, evictions)
           evicted
     in
-      mk (cache', without pid dirty', flushed', capacity, evictions',
-          hits, misses)
+      mk (cache',
+          if isSome (lookup flushed pid) then pid :: dirty' else without pid dirty',
+          flushed', capacity, evictions', hits, misses)
     end
 
   fun put p pid contents = insert p pid contents
-
-  fun markDirty (p : 'a t) pid =
-    let
-      val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
-    in
-      if contains p pid andalso not (member pid dirty)
-      then mk (cache, pid :: dirty, flushed, capacity, evictions, hits, misses)
-      else p
-    end
 
   fun fetch (p : 'a t) pid load default =
     let
@@ -116,11 +109,20 @@ struct
               case lookup flushed pid of
                   (* evicted while dirty and not written back yet: the logged
                      contents are newer than anything `load` can read *)
-                  SOME v => (v, markDirty (insert p' pid v) pid)
+                  SOME v => (v, insert p' pid v)
                 | NONE =>
                     let val v = load default
                     in (v, insert p' pid v) end
             end
+    end
+
+  fun markDirty (p : 'a t) pid =
+    let
+      val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
+    in
+      if contains p pid andalso not (member pid dirty)
+      then mk (cache, pid :: dirty, flushed, capacity, evictions, hits, misses)
+      else p
     end
 
   fun isDirty (p : 'a t) pid = contains p pid andalso member pid (#dirty p)

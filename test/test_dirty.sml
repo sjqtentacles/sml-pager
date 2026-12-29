@@ -87,8 +87,12 @@ struct
       val h2 = P.put h1 2 21
       val () = checkPairs "second eviction supersedes the first"
                  ([(1, 11)], P.flush h2)
-      val (v1, _) = P.fetch (P.put (P.put (evicted 10) 1 11) 3 30) 1 (fn d => d) 12
-      val () = Harness.checkInt "a superseded version never comes back" (12, v1)
+      val i1 = P.put (evicted 10) 1 11
+      val () = checkPairs "put over a pending version takes over its write"
+                 ([(1, 11)], P.flush i1)
+      val () = Harness.checkBool "and is dirty" (true, P.isDirty i1 1)
+      val (v1, _) = P.fetch (P.put i1 3 30) 1 (fn d => d) 9
+      val () = Harness.checkInt "also after its own eviction" (11, v1)
 
       val () = Harness.section "dirty: drain acknowledges the write-back"
       val (ws, k1) = P.drain e5

@@ -13,7 +13,7 @@ underlying eviction policy. No FFI, no external dependencies at runtime, and
 
 ## Status
 
-- 72 assertions, green on MLton and Poly/ML.
+- 74 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-lru` only; deterministic across compilers.
 - Vendors `sml-lru` (Layout B) under
   `lib/github.com/sjqtentacles/sml-lru/`, so the repo builds standalone.
@@ -121,7 +121,8 @@ val misses    : 'a t -> int
   awaiting write-back, its remembered contents are reinstalled (still dirty)
   instead of the stale `load default`.
 - **Dirty tracking & write-back.** A page is clean when first `put` or loaded
-  on a `fetch` miss. `markDirty` flags a resident page (a no-op for an absent
+  on a `fetch` miss, except that a `put` over an evicted version which still
+  awaits write-back takes over that write and is dirty. `markDirty` flags a resident page (a no-op for an absent
   one). When a *dirty* page is evicted, its `(pageid, contents)` is remembered
   so it is not lost; a *clean* eviction reports nothing. `flush` returns the
   union of evicted-while-dirty pages and currently-resident dirty pages, sorted
@@ -148,7 +149,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (72 assertions):
+Both compilers run the same strict-TDD suite (74 assertions):
 
 - **capacity respected** — a full pool stays bounded; overwriting a resident
   page is not a new frame and causes no eviction;
