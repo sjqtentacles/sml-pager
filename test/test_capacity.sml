@@ -38,6 +38,13 @@ struct
       val q1 = P.put q0 1 12
       val () = Harness.checkInt "size after overwrite = 1" (1, P.size q1)
       val () = Harness.checkInt "overwrite causes no eviction" (0, P.evictions q1)
+
+      val () = Harness.section "capacity: must be positive"
+      fun raisesSize name n =
+        Harness.check name ((ignore (P.make n : page P.t); false) handle Size => true)
+      val () = raisesSize "make 0 raises Size" 0
+      val () = raisesSize "make ~1 raises Size" ~1
+      val () = Harness.checkInt "make 1 is fine" (1, P.capacity (P.make 1 : page P.t))
     in
       ()
     end

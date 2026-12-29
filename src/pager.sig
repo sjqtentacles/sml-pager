@@ -8,7 +8,7 @@
    write-back reporting, and hit/miss/eviction statistics.
 
    Everything is pure. A pool is an immutable value; every operation that
-   changes it (`put`, `fetch`, `markDirty`) returns a new pool, and the
+   changes it (`put`, `fetch`, `markDirty`, `drain`) returns a new pool, and the
    statistics counters are carried inside that value. There is no FFI, no IO,
    no wall-clock, no ambient randomness, and no threads, so the same sequence
    of operations always produces the same pool, byte-identically under MLton
@@ -37,7 +37,7 @@ sig
   type 'a t
 
   (* `make capacity` is an empty pool holding at most `capacity` frames.
-     `capacity` must be positive. *)
+     Raises `Size` if `capacity` is less than 1. *)
   val make : int -> 'a t
 
   (* `fetch pool pid load default` pins/accesses page `pid`.
@@ -49,8 +49,12 @@ sig
          default` and inserted (possibly evicting the LRU page, dirty pages
          being remembered for write-back). Returns the loaded contents and a
          pool with the miss counter incremented.
+       - Miss on a page that was evicted while dirty and is still awaiting
+         write-back: the remembered contents are reinstalled, still dirty,
+         and returned; `load default` would be stale and is not used. Counted
+         as a miss.
 
-     The loaded page is inserted clean. The `('a -> 'a)` loader lets callers
+     A loaded page is inserted clean. The `('a -> 'a)` loader lets callers
      post-process the default (e.g. decode a raw frame); pass the identity
      function to install `default` verbatim. *)
   val fetch : 'a t -> int -> ('a -> 'a) -> 'a -> 'a * 'a t
@@ -58,7 +62,9 @@ sig
   (* `put pool pid contents` inserts or overwrites page `pid`. A new page may
      evict the least-recently-used resident page (its dirty contents remembered
      for write-back); overwriting a resident page replaces its contents,
-     refreshes its recency, and leaves it clean. Returns the updated pool. *)
+     refreshes its recency, and leaves it clean. Either way the new contents
+     supersede an older version of `pid` still awaiting write-back, so call
+     `markDirty` if they have to be written. Returns the updated pool. *)
   val put : 'a t -> int -> 'a -> 'a t
 
   (* `markDirty pool pid` flags resident page `pid` as needing write-back. If
@@ -70,8 +76,16 @@ sig
 
   (* `flush pool` lists every page awaiting write-back: pages evicted while
      dirty together with pages still resident and dirty, as (pageid, contents)
-     pairs sorted ascending by pageid. Clean pages are never included. *)
+     pairs sorted ascending by pageid, each page once with its newest
+     contents. Clean pages are never included. The pool is unchanged; use
+     `drain` to also acknowledge the write-back. *)
   val flush : 'a t -> (int * 'a) list
+
+  (* `drain pool` is `flush pool` together with a pool in which none of those
+     pages awaits write-back any more: resident ones stay resident but clean,
+     evicted ones are forgotten. Continue with that pool once the pages have
+     been written. Recency and statistics are unchanged. *)
+  val drain : 'a t -> (int * 'a) list * 'a t
 
   (* `contains pool pid` is true when `pid` is currently resident. *)
   val contains : 'a t -> int -> bool

@@ -13,7 +13,7 @@ underlying eviction policy. No FFI, no external dependencies at runtime, and
 
 ## Status
 
-- 52 assertions, green on MLton and Poly/ML.
+- 72 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-lru` only; deterministic across compilers.
 - Vendors `sml-lru` (Layout B) under
   `lib/github.com/sjqtentacles/sml-lru/`, so the repo builds standalone.
@@ -21,8 +21,8 @@ underlying eviction policy. No FFI, no external dependencies at runtime, and
 ## Purity
 
 No FFI, no IO inside the library, no wall-clock, no ambient randomness, and no
-threads. A pool is an immutable value: `make`, `put`, `fetch`, and `markDirty`
-all return a new pool, and the statistics counters are carried inside it. The
+threads. A pool is an immutable value: `make`, `put`, `fetch`, `markDirty`, and
+`drain` all return a new pool, and the statistics counters are carried inside it. The
 same sequence of operations always produces the same pool — and the same
 write-back order — across runs, machines, and compilers; the test suite and the
 demo are byte-identical under MLton and Poly/ML. Eviction order is inherited
@@ -78,6 +78,10 @@ val gone  = Pager.contains pool 2                     (* false -- evicted   *)
 val stats = (Pager.hits pool, Pager.misses pool, Pager.evictions pool)
                                                       (* (1, 4, 1)          *)
 val wb    = Pager.flush pool                          (* [(1, 101)]         *)
+
+(* write the pages out, then continue with the acknowledged pool *)
+val (wb, pool) = Pager.drain pool                     (* the same list      *)
+val none  = Pager.flush pool                          (* []                 *)
 ```
 
 ## API (`signature PAGER`)
@@ -91,6 +95,7 @@ val put       : 'a t -> int -> 'a -> 'a t              (* insert/overwrite      
 val markDirty : 'a t -> int -> 'a t                    (* flag for write-back    *)
 val isDirty   : 'a t -> int -> bool
 val flush     : 'a t -> (int * 'a) list                (* dirty pages, ascending *)
+val drain     : 'a t -> (int * 'a) list * 'a t         (* flush and acknowledge  *)
 val contains  : 'a t -> int -> bool
 val size      : 'a t -> int
 val capacity  : 'a t -> int
@@ -104,20 +109,26 @@ val misses    : 'a t -> int
 - **Frames & eviction.** Capacity is measured in frames; the pool never holds
   more than `capacity` resident pages. Inserting a *new* page when full evicts
   the least-recently-used resident page, delegated to `sml-lru`. Overwriting a
-  resident page does not consume a new frame.
+  resident page does not consume a new frame. `make` raises `Size` for a
+  capacity below 1.
 - **`fetch pool pid load default`.** On a *hit* it returns the resident
   contents and refreshes the page's recency (protecting it from the next
   eviction), incrementing `hits`; `load`/`default` are ignored. On a *miss* it
   installs `load default` as the new (clean) page — possibly evicting — and
   increments `misses`. The `('a -> 'a)` loader lets callers post-process the
   default (e.g. decode a raw frame); pass the identity function to install
-  `default` verbatim.
+  `default` verbatim. If the missed page was evicted while dirty and is still
+  awaiting write-back, its remembered contents are reinstalled (still dirty)
+  instead of the stale `load default`.
 - **Dirty tracking & write-back.** A page is clean when first `put` or loaded
   on a `fetch` miss. `markDirty` flags a resident page (a no-op for an absent
   one). When a *dirty* page is evicted, its `(pageid, contents)` is remembered
   so it is not lost; a *clean* eviction reports nothing. `flush` returns the
   union of evicted-while-dirty pages and currently-resident dirty pages, sorted
-  **ascending by pageid** for a total, deterministic write-back order.
+  **ascending by pageid** for a total, deterministic write-back order, each page
+  once with its newest contents. `flush` only looks; `drain` also returns a pool
+  in which those pages are clean or forgotten, to continue with once they have
+  been written.
 - **Statistics.** `hits`, `misses`, and `evictions` are cumulative over the
   pool value's life (pools are immutable, so each operation returns a fresh
   pool carrying updated counts).
@@ -137,7 +148,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (52 assertions):
+Both compilers run the same strict-TDD suite (72 assertions):
 
 - **capacity respected** — a full pool stays bounded; overwriting a resident
   page is not a new frame and causes no eviction;

@@ -6,7 +6,9 @@
 
      - dirty:    pageids of resident pages flagged for write-back;
      - flushed:  (pageid, contents) of pages that were dirty when evicted, so
-                 their contents are not lost (write-back log);
+                 their contents are not lost (write-back log). A resident page
+                 never has an entry here: `insert` drops it, after `fetch` has
+                 taken over its contents. So a page is listed at most once;
      - evictions/hits/misses: cumulative counters.
 
    `sml-lru` evicts silently, so we detect an eviction by diffing the resident
@@ -33,6 +35,8 @@ struct
      evictions = evictions, hits = hits, misses = misses}
 
   fun make capacity =
+    if capacity < 1 then raise Size
+    else
     mk (L.make {capacity = capacity, policy = L.LRU, eq = (fn (a, b) => a = b)},
         [], [], capacity, 0, 0, 0)
 
@@ -56,7 +60,8 @@ struct
 
   (* Insert page `pid` with `contents`, reconciling the LRU eviction (if any)
      with the dirty set, the write-back log, and the eviction counter. The
-     inserted/overwritten page is left clean. *)
+     inserted/overwritten page is left clean, and replaces an older version of
+     itself in the log. *)
   fun insert (p : 'a t) pid contents =
     let
       val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
@@ -75,7 +80,7 @@ struct
              if member k d
              then (without k d, fl @ [(k, v)], n + 1)
              else (d, fl, n + 1))
-          (dirty, flushed, evictions)
+          (dirty, List.filter (fn (k, _) => k <> pid) flushed, evictions)
           evicted
     in
       mk (cache', without pid dirty', flushed', capacity, evictions',
@@ -83,6 +88,15 @@ struct
     end
 
   fun put p pid contents = insert p pid contents
+
+  fun markDirty (p : 'a t) pid =
+    let
+      val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
+    in
+      if contains p pid andalso not (member pid dirty)
+      then mk (cache, pid :: dirty, flushed, capacity, evictions, hits, misses)
+      else p
+    end
 
   fun fetch (p : 'a t) pid load default =
     let
@@ -95,22 +109,18 @@ struct
                     hits + 1, misses))
         | NONE =>
             let
-              val v = load default
               (* count the miss first, then insert (which may evict) *)
               val p' = mk (cache', dirty, flushed, capacity, evictions,
                            hits, misses + 1)
             in
-              (v, insert p' pid v)
+              case lookup flushed pid of
+                  (* evicted while dirty and not written back yet: the logged
+                     contents are newer than anything `load` can read *)
+                  SOME v => (v, markDirty (insert p' pid v) pid)
+                | NONE =>
+                    let val v = load default
+                    in (v, insert p' pid v) end
             end
-    end
-
-  fun markDirty (p : 'a t) pid =
-    let
-      val {cache, dirty, flushed, capacity, evictions, hits, misses} = p
-    in
-      if contains p pid andalso not (member pid dirty)
-      then mk (cache, pid :: dirty, flushed, capacity, evictions, hits, misses)
-      else p
     end
 
   fun isDirty (p : 'a t) pid = contains p pid andalso member pid (#dirty p)
@@ -139,5 +149,12 @@ struct
           dirty
     in
       sortByKey (flushed @ resident)
+    end
+
+  fun drain (p : 'a t) =
+    let
+      val {cache, capacity, evictions, hits, misses, ...} = p
+    in
+      (flush p, mk (cache, [], [], capacity, evictions, hits, misses))
     end
 end
