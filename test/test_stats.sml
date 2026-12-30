@@ -10,6 +10,7 @@ structure StatsTests =
 struct
   open Support
   structure P = Pager
+  structure S = PagerFn (val maxCount = SOME 3)
 
   fun keep (x : page) = x
 
@@ -52,6 +53,23 @@ struct
          the earlier evicted-dirty record is permanent until flushed/cleared *)
       val () = Harness.checkBool "page 1 not resident" (false, P.contains n3 1)
       val () = Harness.checkBool "page 2 resident" (true, P.contains n3 2)
+
+      val () = Harness.section "stats: counters stop at their limit"
+      fun counts p = [S.hits p, S.misses p, S.evictions p]
+      (* page 1 dirty, then n rounds of: miss on a new page, evicting; hit *)
+      fun rounds (p, 0) = p
+        | rounds (p, n) =
+            let
+              val (_, p) = S.fetch p (100 + n) keep n
+              val (_, p) = S.fetch p (100 + n) keep ~1
+            in rounds (p, n - 1) end
+      val s0 = S.markDirty (S.put (S.make 1) 1 10) 1
+      val () = Harness.checkIntList "one below the limit" ([2, 2, 2], counts (rounds (s0, 2)))
+      val () = Harness.checkIntList "at the limit" ([3, 3, 3], counts (rounds (s0, 3)))
+      val s9 = rounds (s0, 9)
+      val () = Harness.checkIntList "past the limit" ([3, 3, 3], counts s9)
+      val () = Harness.checkBool "the newest page is resident" (true, S.contains s9 101)
+      val () = checkPairs "the dirty page is still reported" ([(1, 10)], S.flush s9)
     in
       ()
     end

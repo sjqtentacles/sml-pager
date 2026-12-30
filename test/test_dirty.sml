@@ -65,6 +65,46 @@ struct
       val f3 = P.put f2 3 30      (* evicts clean page 1 *)
       val () = Harness.checkBool "page 1 evicted" (false, P.contains f3 1)
       val () = checkPairs "clean eviction produces no flush entry" ([], P.flush f3)
+
+      (* page 1 evicted while dirty, page 2 resident and clean *)
+      fun evicted v = P.put (P.markDirty (P.put (P.make 1) 1 v) 1) 2 20 : page P.t
+
+      val () = Harness.section "dirty: fetching a page that awaits write-back"
+      val (v, g1) = P.fetch (evicted 11) 1 (fn d => d) 10
+      val () = Harness.checkInt "newest contents, not the disk copy" (11, v)
+      val () = Harness.checkBool "still dirty" (true, P.isDirty g1 1)
+      val () = Harness.checkInt "counted as a miss" (1, P.misses g1)
+      val () = Harness.checkInt "not counted as a hit" (0, P.hits g1)
+      val () = checkPairs "reported once" ([(1, 11)], P.flush g1)
+      val (v3, g2) = P.fetch g1 3 (fn d => d) 30
+      val () = Harness.checkInt "another page still loads its default" (30, v3)
+      val () = checkPairs "evicted again, still reported once" ([(1, 11)], P.flush g2)
+
+      val () = Harness.section "dirty: one flush entry per page, newest contents"
+      val h1 = P.markDirty (P.put (evicted 10) 1 11) 1
+      val () = checkPairs "resident copy supersedes the evicted one"
+                 ([(1, 11)], P.flush h1)
+      val h2 = P.put h1 2 21
+      val () = checkPairs "second eviction supersedes the first"
+                 ([(1, 11)], P.flush h2)
+      val i1 = P.put (evicted 10) 1 11
+      val () = checkPairs "put over a pending version takes over its write"
+                 ([(1, 11)], P.flush i1)
+      val () = Harness.checkBool "and is dirty" (true, P.isDirty i1 1)
+      val (v1, _) = P.fetch (P.put i1 3 30) 1 (fn d => d) 9
+      val () = Harness.checkInt "also after its own eviction" (11, v1)
+
+      val () = Harness.section "dirty: drain acknowledges the write-back"
+      val (ws, k1) = P.drain e5
+      val () = checkPairs "drain lists what flush lists" (P.flush e5, ws)
+      val () = checkPairs "nothing awaits write-back afterwards" ([], P.flush k1)
+      val () = Harness.checkBool "resident page is clean" (false, P.isDirty k1 2)
+      val () = Harness.checkBool "and still resident" (true, P.contains k1 2)
+      val () = Harness.checkInt "evictions unchanged" (P.evictions e5, P.evictions k1)
+      val () = checkPairs "a page dirtied later is reported again"
+                 ([(2, 20)], P.flush (P.markDirty k1 2))
+      val (v4, _) = P.fetch k1 4 (fn d => d) 41
+      val () = Harness.checkInt "a drained page is loaded from disk again" (41, v4)
     in
       ()
     end
